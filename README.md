@@ -18,10 +18,11 @@ Requires an NVIDIA GPU for the measurement scripts (tests run on CPU).
 
 ## What is measured
 
-- **Power and energy:** NVML board power, sampled every 0.02 s, trapezoidal
-  integration (`vbench.power`). Some GPUs refresh the NVML counter far more
-  slowly (about 0.5 s on an RTX 4070 Laptop), so energy over windows shorter
-  than a few seconds is quantized.
+- **Power and energy:** the GPU's NVML energy counter, or NVML board power
+  sampled every 0.02 s and integrated where the GPU has no counter
+  (`vbench.power`). Each run records which one it used. The results below were
+  all measured with power samples. `scripts/check_energy_counter.py` compares
+  the two on your GPU.
 - **Prepared inference:** zero tensor `1x16x3x224x224` already on the GPU,
   5 warmup passes, latency as the mean of 30 synchronized passes, energy per
   clip as mean power over a 12 s sustained loop times mean latency
@@ -94,7 +95,7 @@ Every table below is the best configuration per model by NS# over the runs made
 (protocol learning rates), recomputed from the `*_runs.csv` files. NS_E and
 NS# depend on the validation-set size through the energy term, so they are not
 comparable across datasets. The validation-pass energy has roughly +/-15 J of
-counter quantisation noise (see `docs/methodology.md`).
+power-reading quantisation noise (see `docs/methodology.md`).
 
 ### MOD20 (primary)
 

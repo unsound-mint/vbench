@@ -97,14 +97,6 @@ def _autocast(precision: str):
     return torch.autocast("cuda", dtype=torch.float16 if precision == "fp16" else torch.bfloat16)
 
 
-def _energy_between(meter: PowerMeter, t0: float, t1: float) -> float:
-    # The sampler thread appends time then power, so a read can catch one more time than power.
-    n = min(len(meter.times_s), len(meter.power_w))
-    t, p = np.array(meter.times_s[:n]), np.array(meter.power_w[:n])
-    grid = np.concatenate([[t0], t[(t > t0) & (t < t1)], [t1]])
-    return float(np.trapezoid(np.interp(grid, t, p), grid))
-
-
 def _metrics(pred: np.ndarray, true: np.ndarray, n_classes: int) -> dict:
     recalls, f1s = [], []
     for c in range(n_classes):
@@ -183,9 +175,9 @@ def run(cfg: RunConfig) -> dict:
     def log(msg: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {cfg.run_id} {msg}", flush=True)
 
-    train_s = train_j = val_j = 0.0
+    train_s = train_j = train_sampled_j = val_j = 0.0
     train_peak = 0
-    epochs_log, final_val_j, final_val_s = [], 0.0, 0.0
+    epochs_log, final_val_j, final_val_sampled_j, final_val_s = [], 0.0, 0.0, 0.0
     wall0 = time.perf_counter()
     torch.cuda.synchronize()
     with PowerMeter() as meter:
@@ -221,12 +213,14 @@ def run(cfg: RunConfig) -> dict:
             t1 = time.perf_counter()
             train_peak = max(train_peak, torch.cuda.max_memory_allocated())
             train_s += t1 - t0
-            train_j += _energy_between(meter, t0, t1)
+            train_j += meter.energy_between(t0, t1)
+            train_sampled_j += meter.sampled_energy_between(t0, t1)
 
             v0 = time.perf_counter()
             m = evaluate(model, val, spec, cfg.precision, len(classes))
             v1 = time.perf_counter()
-            final_val_s, final_val_j = v1 - v0, _energy_between(meter, v0, v1)
+            final_val_s, final_val_j = v1 - v0, meter.energy_between(v0, v1)
+            final_val_sampled_j = meter.sampled_energy_between(v0, v1)
             val_j += final_val_j
             epochs_log.append({"epoch": epoch + 1, "train_loss": loss_sum / len(fit),
                                "train_s": round(t1 - t0, 1), **{k: round(v, 2) for k, v in m.items()}})
@@ -274,6 +268,13 @@ def run(cfg: RunConfig) -> dict:
             "mean_power_w": round(inf.mean_power_w, 1),
             "val_pass_energy_j": round(final_val_j, 1),
             "val_pass_s": round(final_val_s, 2),
+        },
+        # How the energies above were obtained, and the same windows from power
+        # samples, the only method used before the energy counter was added.
+        "energy_method": {"phases": meter.method, "inference": inf.energy_method},
+        "power_samples": {
+            "train_energy_kwh": round(train_sampled_j / 3.6e6, 5),
+            "val_pass_energy_j": round(final_val_sampled_j, 1),
         },
         "netscore": {
             "NS_E": round(ns_e(acc, final_val_j), 3),

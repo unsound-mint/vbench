@@ -23,6 +23,7 @@ class InferenceResult:
     energy_j_per_clip: float
     mean_power_w: float
     peak_memory_mib: float
+    energy_method: str
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -60,4 +61,5 @@ def measure_inference(
         energy_j_per_clip=meter.mean_power_w * latency_s,
         mean_power_w=meter.mean_power_w,
         peak_memory_mib=torch.cuda.max_memory_allocated() / 2**20,
+        energy_method=meter.method,
     )
