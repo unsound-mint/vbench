@@ -14,7 +14,7 @@ import sys
 import time
 from collections.abc import Callable
 
-from vbench.power import COUNTER, PowerMeter
+from vbench.power import PowerMeter
 
 IDLE_S = 8.0
 RAMP_S = 5.0
@@ -41,7 +41,7 @@ def gpu_load() -> Callable[[float], None]:
 
 
 def measure(busy: Callable[[float], None], idle_s=IDLE_S, ramp_s=RAMP_S, steady_s=STEADY_S) -> dict | None:
-    """Mean powers and lags; None when the GPU has no working energy counter."""
+    """Raw mean powers and lags of both readings; None when there is no counter that advances."""
     with PowerMeter() as meter:
         time.sleep(idle_s)
         t0 = time.perf_counter()
@@ -49,7 +49,7 @@ def measure(busy: Callable[[float], None], idle_s=IDLE_S, ramp_s=RAMP_S, steady_
         t1 = time.perf_counter()
         busy(steady_s)
         t2 = time.perf_counter()
-    if meter.method != COUNTER:
+    if len(meter.refreshes) < 2:
         return None
     with PowerMeter(poll_power=False) as unpolled:
         busy(steady_s)
@@ -58,17 +58,19 @@ def measure(busy: Callable[[float], None], idle_s=IDLE_S, ramp_s=RAMP_S, steady_
     idle_w = meter.sampled_energy_between(idle_from, t0) / (t0 - idle_from)
     out = {
         "idle_sampled_w": idle_w,
-        "idle_counter_w": meter.energy_between(idle_from, t0) / (t0 - idle_from),
+        "idle_counter_w": meter.counter_energy_between(idle_from, t0) / (t0 - idle_from),
         "load_sampled_w": meter.sampled_energy_between(t1, t2) / (t2 - t1),
-        "load_counter_w": meter.energy_between(t1, t2) / (t2 - t1),
+        "load_counter_w": meter.counter_energy_between(t1, t2) / (t2 - t1),
         "load_counter_unpolled_w": unpolled.mean_power_w,
         "refresh_ms": 1000 * statistics.median(
             b[0] - a[0] for a, b in zip(meter.refreshes, meter.refreshes[1:], strict=False)),
     }
     # Energy missing from the ramp compared with full load from t0, as seconds of delay.
-    for name, energy in (("sampled", meter.sampled_energy_between), ("counter", meter.energy_between)):
+    for name, energy in (("sampled", meter.sampled_energy_between), ("counter", meter.counter_energy_between)):
         load_w = out[f"load_{name}_w"]
         out[f"{name}_lag_s"] = (load_w * (t1 - t0) - energy(t0, t1)) / max(load_w - idle_w, 1e-9)
+    out["vbench_uses"] = meter.method
+    out["counter_rejected"] = meter.counter_rejected
     return out
 
 
@@ -92,7 +94,7 @@ def main() -> int:
         print("NO COUNTER: this GPU has no working energy counter; vbench uses power samples")
         return 1
     for key, value in m.items():
-        print(f"{key:24} {value:8.2f}")
+        print(f"{key:24} {value:8.2f}" if isinstance(value, float) else f"{key:24} {value}")
     found = problems(m)
     print("\n".join(f"FAIL: {p}" for p in found) or "PASS: the energy counter is consistent on this GPU")
     return 1 if found else 0

@@ -12,6 +12,11 @@ import pynvml
 # reading about every 0.5 s on the RTX 4070 Laptop).
 SAMPLE_INTERVAL_S = 0.02
 
+# The counter is rejected when it differs from the sampled energy by more than
+# this fraction plus EDGE_S seconds of peak power.
+MAX_DISAGREEMENT = 0.10
+EDGE_S = 1.0
+
 COUNTER = "energy_counter"
 SAMPLES = "power_samples"
 
@@ -30,7 +35,10 @@ class PowerMeter:
     nvmlDeviceGetPowerUsage returns a 1 s average on Ampere (except GA100) and
     newer GPUs, so a window that starts right after a phase with different power
     includes part of that phase. The energy counter has no such averaging, so it
-    is used when the GPU has one; `method` says which of the two applies.
+    is used when the GPU has one that agrees with the sampled power over the
+    whole metered window. `method` says which of the two applies and
+    `counter_rejected` why the counter does not. Read them, and the energies,
+    after the context has closed: the comparison needs all of the data.
     """
 
     def __init__(self, device_index: int = 0, interval_s: float = SAMPLE_INTERVAL_S, poll_power: bool = True):
@@ -99,14 +107,36 @@ class PowerMeter:
             pynvml.nvmlShutdown()
 
     @property
+    def counter_rejected(self) -> str | None:
+        """Why the energy counter is not used, or None when it is."""
+        if self._last_mj is None:
+            return "not supported by this GPU"
+        if len(self.refreshes) < 2:
+            return "did not advance"
+        if not self.power_w:
+            return None  # poll_power=False: nothing to compare with
+        # Some GPUs return nonsense: an RTX 5070 Laptop (driver 620.85.02) counted
+        # 1443 W under a 42 W load. The two readings may differ at the edges of the
+        # window, by up to about 1 s of power (averaging and refresh delay).
+        (t0, j0), (t1, j1) = self.refreshes[0], self.refreshes[-1]
+        sampled_j = self.sampled_energy_between(t0, t1)
+        if abs((j1 - j0) - sampled_j) > MAX_DISAGREEMENT * sampled_j + EDGE_S * max(self.power_w):
+            return (f"disagrees with sampled power: {(j1 - j0) / (t1 - t0):.1f} W "
+                    f"against {sampled_j / (t1 - t0):.1f} W over {t1 - t0:.1f} s")
+        return None
+
+    @property
     def method(self) -> str:
-        """COUNTER once the counter has refreshed twice, else SAMPLES (no counter, or one that stands still)."""
-        return COUNTER if len(self.refreshes) >= 2 else SAMPLES
+        return SAMPLES if self.counter_rejected else COUNTER
 
     def energy_between(self, t0: float, t1: float) -> float:
         """GPU energy in joules between two time.perf_counter() readings."""
         if self.method == SAMPLES:
             return self.sampled_energy_between(t0, t1)
+        return self.counter_energy_between(t0, t1)
+
+    def counter_energy_between(self, t0: float, t1: float) -> float:
+        """The same window from the energy counter, even if it was rejected. Needs two refreshes."""
         t, joules = np.array(self.refreshes[:]).T
         return self._counter_at(t1, t, joules) - self._counter_at(t0, t, joules)
 

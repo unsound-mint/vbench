@@ -24,6 +24,7 @@ class InferenceResult:
     mean_power_w: float
     peak_memory_mib: float
     energy_method: str
+    counter_rejected: str | None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -62,4 +63,5 @@ def measure_inference(
         mean_power_w=meter.mean_power_w,
         peak_memory_mib=torch.cuda.max_memory_allocated() / 2**20,
         energy_method=meter.method,
+        counter_rejected=meter.counter_rejected,
     )

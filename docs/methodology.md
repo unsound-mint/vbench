@@ -160,7 +160,12 @@ There is no test evaluation, because the test subjects are not extracted.
   24 independent readings.
 - New runs use the energy counter (`nvmlDeviceGetTotalEnergyConsumption`) where
   the GPU supports it, and power samples otherwise. NVIDIA lists it for Volta or
-  newer "fully supported devices", so support is tested at run time. The value
+  newer "fully supported devices", so support is tested at run time. The
+  counter is also rejected when its energy over the whole metered window differs
+  from sampled power by more than 10% plus 1 s of peak power. This happens in
+  practice: an RTX 5070 Laptop GPU with driver 620.85.02 counted 1443 W under a
+  load that sampled at 42 W. The run JSON gives the reason under
+  `counter_rejected`. The value
   at a phase boundary is interpolated between counter refreshes. The run JSON
   records `energy_method`, and also the power-sample energies of the same phases
   under `power_samples`. Compare energies and NS_E / NS# only between runs with

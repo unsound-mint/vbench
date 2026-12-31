@@ -175,9 +175,10 @@ def run(cfg: RunConfig) -> dict:
     def log(msg: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {cfg.run_id} {msg}", flush=True)
 
-    train_s = train_j = train_sampled_j = val_j = 0.0
+    train_s = 0.0
     train_peak = 0
-    epochs_log, final_val_j, final_val_sampled_j, final_val_s = [], 0.0, 0.0, 0.0
+    epochs_log = []
+    train_windows, val_windows = [], []  # turned into energies once the meter has closed
     wall0 = time.perf_counter()
     torch.cuda.synchronize()
     with PowerMeter() as meter:
@@ -213,20 +214,23 @@ def run(cfg: RunConfig) -> dict:
             t1 = time.perf_counter()
             train_peak = max(train_peak, torch.cuda.max_memory_allocated())
             train_s += t1 - t0
-            train_j += meter.energy_between(t0, t1)
-            train_sampled_j += meter.sampled_energy_between(t0, t1)
+            train_windows.append((t0, t1))
 
             v0 = time.perf_counter()
             m = evaluate(model, val, spec, cfg.precision, len(classes))
             v1 = time.perf_counter()
-            final_val_s, final_val_j = v1 - v0, meter.energy_between(v0, v1)
-            final_val_sampled_j = meter.sampled_energy_between(v0, v1)
-            val_j += final_val_j
+            val_windows.append((v0, v1))
             epochs_log.append({"epoch": epoch + 1, "train_loss": loss_sum / len(fit),
                                "train_s": round(t1 - t0, 1), **{k: round(v, 2) for k, v in m.items()}})
             log(f"epoch {epoch + 1}/{cfg.epochs} loss {loss_sum / len(fit):.3f} "
                 f"val top1 {m['top1']:.2f} train {t1 - t0:.0f}s")
     total_s = time.perf_counter() - wall0
+    train_j = sum(meter.energy_between(*w) for w in train_windows)
+    train_sampled_j = sum(meter.sampled_energy_between(*w) for w in train_windows)
+    val_j = sum(meter.energy_between(*w) for w in val_windows)
+    final_val_j = meter.energy_between(*val_windows[-1])
+    final_val_sampled_j = meter.sampled_energy_between(*val_windows[-1])
+    final_val_s = val_windows[-1][1] - val_windows[-1][0]
 
     trainable = trainable_params_m(model)
     test_result = {}
@@ -272,6 +276,7 @@ def run(cfg: RunConfig) -> dict:
         # How the energies above were obtained, and the same windows from power
         # samples, the only method used before the energy counter was added.
         "energy_method": {"phases": meter.method, "inference": inf.energy_method},
+        "counter_rejected": {"phases": meter.counter_rejected, "inference": inf.counter_rejected},
         "power_samples": {
             "train_energy_kwh": round(train_sampled_j / 3.6e6, 5),
             "val_pass_energy_j": round(final_val_sampled_j, 1),

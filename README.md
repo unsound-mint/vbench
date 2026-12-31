@@ -19,7 +19,7 @@ Requires an NVIDIA GPU for the measurement scripts (tests run on CPU).
 ## What is measured
 
 - **Power and energy:** the GPU's NVML energy counter, or NVML board power
-  sampled every 0.02 s and integrated where the GPU has no counter
+  sampled every 0.02 s and integrated where the counter is missing or wrong
   (`vbench.power`). Each run records which one it used. The results below were
   all measured with power samples. `scripts/check_energy_counter.py` compares
   the two on your GPU.

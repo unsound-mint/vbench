@@ -45,6 +45,8 @@ class FakeGpu:
         if self.counter == "stuck":
             return 5
         refreshed = self.now // self.refresh * self.refresh
+        if isinstance(self.counter, float):  # counts this many watts whatever the GPU draws
+            return round(1000 * self.counter * refreshed)
         return round(1000 * self.true_j(0.0, refreshed))
 
     def poll(self, meter, seconds):
@@ -88,14 +90,45 @@ def test_window_ending_between_refreshes_is_not_truncated(monkeypatch):
     assert meter.energy_between(t0, gpu.now) == pytest.approx(60 * 2.24, rel=0.03)
 
 
-@pytest.mark.parametrize("counter", ["missing", "stuck"])
-def test_falls_back_to_power_samples(monkeypatch, counter):
+@pytest.mark.parametrize(("counter", "reason"), [("missing", "not supported"), ("stuck", "did not advance")])
+def test_falls_back_to_power_samples(monkeypatch, counter, reason):
     gpu = FakeGpu(monkeypatch, [(0, 50.0)], counter=counter)
     meter = open_meter(gpu)
     gpu.poll(meter, 2)
     assert meter.method == SAMPLES
+    assert reason in meter.counter_rejected
     assert meter.energy_between(100.5, 101.5) == pytest.approx(50.0)
     assert meter.mean_power_w == pytest.approx(50.0)
+
+
+# Readings of an RTX 5070 Laptop GPU, driver 620.85.02: idle, load, load without power polling
+# (its sampled power was not recorded, so the load value stands in).
+@pytest.mark.parametrize(("sampled_w", "counter_w"), [(6.98, 5487.74), (41.99, 1443.01), (41.99, 2922.05)])
+@pytest.mark.parametrize("seconds", [0.5, 12])
+def test_rejects_the_counter_seen_on_an_rtx_5070_laptop(monkeypatch, sampled_w, counter_w, seconds):
+    gpu = FakeGpu(monkeypatch, [(0, sampled_w)], counter=counter_w)
+    meter = open_meter(gpu)
+    gpu.poll(meter, seconds)
+    meter.stop_s = gpu.now
+    assert meter.method == SAMPLES
+    assert f"{sampled_w:.1f} W" in meter.counter_rejected
+    assert meter.energy_j == pytest.approx(sampled_w * seconds, rel=0.05)
+
+
+def test_rejects_a_counter_that_is_off_by_a_fifth_over_a_long_window(monkeypatch):
+    gpu = FakeGpu(monkeypatch, [(0, 80.0)], counter=64.0)
+    meter = open_meter(gpu)
+    gpu.poll(meter, 60)
+    assert meter.method == SAMPLES
+
+
+@pytest.mark.parametrize("seconds", [0.5, 2, 12])
+def test_keeps_a_good_counter_when_the_load_starts_or_stops(monkeypatch, seconds):
+    for before, during in ((10.0, 80.0), (80.0, 10.0)):
+        gpu = FakeGpu(monkeypatch, [(0, before), (0.1, during)])
+        meter = open_meter(gpu)
+        gpu.poll(meter, seconds)
+        assert meter.counter_rejected is None
 
 
 def _patch_nvml(monkeypatch, power_mw, energy_mj):
