@@ -16,12 +16,13 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+from vbench.power import SAMPLES
 from vbench.run import DATASETS
 
 OUT = Path("results")
 PREFIX = {"era": "it2", "mod20": "mod20", "uavhuman": "uavhuman"}
 COLS = ["lr", "model", "method", "precision", "epochs", "top1", "macro_f1", "trainable_m", "train_min",
-        "peak_mem_mib", "train_kwh", "latency_ms", "infer_j_per_clip", "val_j", "NS_E", "NS_M", "NS_hash", "idle_w", "disturbed"]
+        "peak_mem_mib", "train_kwh", "latency_ms", "infer_j_per_clip", "val_j", "NS_E", "NS_M", "NS_hash", "energy_method", "idle_w", "disturbed"]
 
 
 def load(runs: Path, epochs: int | None) -> tuple[list[dict], list[dict], dict]:
@@ -55,6 +56,8 @@ def load(runs: Path, epochs: int | None) -> tuple[list[dict], list[dict], dict]:
             "latency_ms": r["deployment"]["latency_ms"], "infer_j_per_clip": r["deployment"]["energy_j_per_clip"],
             "val_j": r["deployment"]["val_pass_energy_j"], "NS_E": r["netscore"]["NS_E"],
             "NS_M": r["netscore"]["NS_M"], "NS_hash": r["netscore"]["NS_hash"],
+            # runs made before the energy counter was used have no such field
+            "energy_method": "+".join(sorted(set(r.get("energy_method", {"": SAMPLES}).values()))),
             "idle_w": env.get("idle_power_w", "n/a"),
             "disturbed": "n/a" if not env else ("yes" if env["disturbed"] else "no"),
             "run_id": c["run_id"], "why": "; ".join(env.get("disturbed", [])),

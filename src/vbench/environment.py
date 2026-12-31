@@ -38,7 +38,10 @@ def idle_baseline(seconds: float = IDLE_SECONDS) -> dict:
     """Mean board power with this process not yet using the GPU, plus the GPU state."""
     with PowerMeter() as meter:
         meter._stop.wait(seconds)
-    return {"idle_power_w": round(meter.mean_power_w, 1), **gpu_state()}
+    # The sampled reading on purpose: MAX_IDLE_W was set against it, and the energy
+    # counter has been reported to read low on idle Ada GPUs
+    # (https://forums.developer.nvidia.com/t/value-from-nvmldevicegettotalenergyconsumption-seems-to-be-off-by-a-factor/336318).
+    return {"idle_power_w": round(meter.sampled_mean_power_w, 1), **gpu_state()}
 
 
 def disturbance(start: dict, end: dict) -> list[str]:

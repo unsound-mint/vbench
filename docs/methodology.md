@@ -140,8 +140,8 @@ There is no test evaluation, because the test subjects are not extracted.
   - `E_v` scales with the number of validation clips (MOD20 326, ERA 292, UAV-Human
     3,517), so NS_E and NS# are not comparable across datasets; compare models
     within a dataset.
-  - `E_v` comes from a short window on a counter that refreshes about every
-    0.5 s, so it carries roughly +/-15 J of quantisation noise; NS differences
+  - In the published results `E_v` comes from a short window on a power reading
+    that refreshes about every 0.5 s, so it carries roughly +/-15 J of quantisation noise; NS differences
     of a few hundredths are not meaningful.
   - ERA runs predate the environment record: their idle power and `disturbed`
     flag are `n/a`, and they were not screened for GPU sharing.
@@ -150,9 +150,31 @@ There is no test evaluation, because the test subjects are not extracted.
 
 - Energy is GPU board power only (NVML). CPU, DRAM and display power are not
   included.
-- The NVML counter of the laptop GPU used here refreshes about every 0.5 s, so
-  the 0.02 s sampling oversamples it. Phases shorter than a few seconds are
-  quantized; the 12 s inference loop holds about 24 independent readings.
+- All published results integrate sampled board power
+  (`nvmlDeviceGetPowerUsage`). NVIDIA documents that reading as a 1 s average on
+  Ampere (except GA100) and newer GPUs, so a phase that follows one with
+  different power is charged about 0.5 s of the difference. The validation pass
+  starts right after training and is affected by this. The reading also
+  refreshes only about every 0.5 s on the laptop GPU used here, so phases
+  shorter than a few seconds are quantized; the 12 s inference loop holds about
+  24 independent readings.
+- New runs use the energy counter (`nvmlDeviceGetTotalEnergyConsumption`) where
+  the GPU supports it, and power samples otherwise. NVIDIA lists it for Volta or
+  newer "fully supported devices", so support is tested at run time. The
+  counter is also rejected when its energy over the whole metered window differs
+  from sampled power by more than 10% plus 1 s of peak power. This happens in
+  practice: an RTX 5070 Laptop GPU with driver 620.85.02 counted 1443 W under a
+  load that sampled at 42 W
+  ([reported to NVIDIA](https://forums.developer.nvidia.com/t/rtx-5070-laptop-gpu-620-85-02-nvmldevicegettotalenergyconsumption-counts-thousands-of-watts-at-idle/394552)).
+  The run JSON gives the reason under `counter_rejected`. The value at a phase
+  boundary is interpolated between counter refreshes. The run JSON
+  records `energy_method`, and also the power-sample energies of the same phases
+  under `power_samples`. Compare energies and NS_E / NS# only between runs with
+  the same `energy_method`.
+- The idle baseline stays on sampled power: its 25 W threshold was set that way.
+- `scripts/check_energy_counter.py` checks on a given GPU that the counter
+  agrees with sampled power under steady load and reacts faster to a load step.
+  It cannot show how accurate the GPU's power sensor itself is.
 - Laptop GPUs throttle with temperature and power state. Runs are sequential
   with a fresh process each. The search is single-seed; there is no
   seed spread in the published numbers (the confirmation seeds were not run). Keep other GPU work off the machine during runs: light
