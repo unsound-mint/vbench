@@ -116,8 +116,9 @@ class PowerMeter:
         if not self.power_w:
             return None  # poll_power=False: nothing to compare with
         # Some GPUs return nonsense: an RTX 5070 Laptop (driver 620.85.02) counted
-        # 1443 W under a 42 W load. The two readings may differ at the edges of the
-        # window, by up to about 1 s of power (averaging and refresh delay).
+        # 1443 W under a 42 W load (https://forums.developer.nvidia.com/t/394552).
+        # The two readings may differ at the edges of the window, by up to about 1 s
+        # of power (averaging and refresh delay).
         (t0, j0), (t1, j1) = self.refreshes[0], self.refreshes[-1]
         sampled_j = self.sampled_energy_between(t0, t1)
         if abs((j1 - j0) - sampled_j) > MAX_DISAGREEMENT * sampled_j + EDGE_S * max(self.power_w):
