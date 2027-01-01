@@ -41,6 +41,12 @@ file order, which keeps clips from the same source video together as far as the
 file order allows (`scripts/mod20_manifest.py`). Frames are cached as for ERA;
 the test clips go to a separate cache that selection never reads.
 
+The split is not free of shared source videos. Taking the part of each file name
+before the clip number as the video, 12 videos have clips in both fit and
+validation (52 of the 326 validation clips), and 15 have clips in both fit and
+the official test set (86 of the 701 test clips). The authors do not document
+the file names, so this grouping is inferred, not verified.
+
 ## UAV-Human (consistency check)
 
 RGB clips of the Cross-Subject-v1 protocol: the 89 official training subjects
@@ -175,6 +181,37 @@ Confirmation (`scripts/run_experiments.py confirm 10 <dataset>`): per model, the
 best configuration by NS#, the best non-full-fine-tuning configuration by NS#
 and Full FT BF16, chosen from the 3-epoch search, are rerun for 10 epochs with
 seeds 17, 18, 19 and evaluated on the test split.
+
+## Reporting by accuracy floor
+
+NS# folds accuracy, energy and memory into one number with fixed weights, so it
+hides which of them decided a ranking. `scripts/decision_report.py` reports the
+same runs without a composite score (`results/mod20_decision.md`):
+
+- **Accuracy floor**: 95 % and 98 % for MOD20. These two were picked after the
+  results were known, to show that the floor changes the choice. For a
+  confirmation, fix the floor before the runs.
+  The 95 % Wilson interval of each accuracy says whether the floor is cleared or
+  `unresolved`. The interval assumes independent clips and leaves out the seed,
+  so the real uncertainty is larger.
+- **Costs**: inference energy, training energy, training time and peak training
+  memory, each compared separately among the configurations that reach the floor.
+- **Ties**: a difference inside the measurement spread is `indeterminate`. The
+  spread comes from configurations that were run on more than one dataset: their
+  cost per clip should agree, and the 90th percentile of the disagreement is the
+  tolerance. It is not a substitute for repeated runs on one dataset.
+- **Pareto set**: a configuration is left out only if a single other one is at
+  least as good on accuracy and on every cost, and better on some cost by more
+  than the spread.
+- Runs with different `energy_method` values are refused, and test results are
+  never read.
+
+`scripts/check_splits.py` lists people and source videos shared between splits
+and says how reliable the grouping is: documented for UAV-Human, inferred for
+MOD20, unknown for ERA. `--write-disjoint` writes a regrouped manifest for future
+runs. It leaves the official test clips alone and drops fit clips that share a
+video with them. Every remaining MOD20 `nfl_catches` training clip has the same
+inferred video, so that class gets no validation clips there.
 
 ## Ablation
 

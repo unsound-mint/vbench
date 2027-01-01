@@ -4,8 +4,10 @@ Usage: mod20_manifest.py [split 1|2|3] [videos dir]
 
 The official train/test index files number the clips globally: classes in
 alphabetical order, clips sorted by file name inside a class. The test set of
-split k is the first/middle/last 30 % of each class, which keeps clips of one
-source video out of both train and test.
+split k is the first/middle/last 30 % of each class. Clips of one source video
+are neighbours in that order, so only the video at each cut can be in both train
+and test. File names suggest that happens in 15 classes of split 1
+(`scripts/check_splits.py`).
 
 Validation is carved from the official training part the same way: the last
 20 % of each class's training clips, in file order, so neighbouring clips of
