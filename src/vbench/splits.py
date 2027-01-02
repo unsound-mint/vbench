@@ -39,6 +39,11 @@ def shared_groups(dataset: str, rows: list[dict], a: str, b: str) -> dict[str, C
     return {g: c for g, c in groups.items() if g is not None and c[a] and c[b]}
 
 
+def missing_classes(rows: list[dict], split: str) -> list[str]:
+    """Classes of the manifest that have no clip in `split`."""
+    return sorted({r["label"] for r in rows} - {r["label"] for r in rows if r["split"] == split})
+
+
 def regroup(dataset: str, rows: list[dict], val_fraction: float, seed: int = 17) -> list[dict]:
     """Copy of `rows` with fit/val reassigned so that no group is in both.
 

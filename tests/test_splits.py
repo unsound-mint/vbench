@@ -7,7 +7,7 @@ from vbench.splits import regroup, shared_groups, source_group
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from check_splits import MANIFESTS, VAL_FRACTION, read  # noqa: E402
+from check_splits import MANIFESTS, VAL_FRACTION, read, report  # noqa: E402
 
 
 def _uav(person, action, split):
@@ -50,3 +50,10 @@ def test_regrouped_manifest_shares_nothing_and_keeps_the_test_split(dataset):
     assert [r["path"] for r in after if r["split"] == "test"] == [r["path"] for r in before if r["split"] == "test"]
     used = [r["split"] for r in after if r["split"] in ("fit", "val")]
     assert used.count("val") / len(used) == pytest.approx(VAL_FRACTION[dataset], abs=0.01)
+
+
+def test_disjoint_groups_without_usable_validation_are_not_clean(capsys):
+    assert not report("uavhuman", [_uav(1, 0, "fit")])
+    assert "1 classes without val clips: A000" in capsys.readouterr().out
+    assert not report("uavhuman", [_uav(1, 0, "fit"), _uav(1, 1, "fit"), _uav(2, 0, "val")])
+    assert report("uavhuman", [_uav(1, 0, "fit"), _uav(2, 0, "val")])

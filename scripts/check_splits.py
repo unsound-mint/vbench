@@ -3,7 +3,9 @@
 Usage: check_splits.py [dataset ...] [--strict]
        check_splits.py mod20|uavhuman --write-disjoint OUT.csv
 
---strict exits with 1 if any split pair shares a group or cannot be checked.
+--strict exits with 1 if any split pair shares a group or cannot be checked, or
+if a class has no fit or no validation clips. Groups can be disjoint while the
+validation split is still unusable, so the two are reported separately.
 --write-disjoint writes a regrouped manifest to a new file. Results measured on
 it are not comparable with the published ones, which use the committed manifests.
 """
@@ -15,7 +17,7 @@ from collections import Counter
 from itertools import combinations
 from pathlib import Path
 
-from vbench.splits import EVIDENCE, regroup, shared_groups
+from vbench.splits import EVIDENCE, missing_classes, regroup, shared_groups
 
 MANIFESTS = {"mod20": Path("manifests/mod20_split.csv"), "uavhuman": Path("manifests/uavhuman_csv1_split.csv"),
              "era": Path("manifests/era_split.csv")}
@@ -29,22 +31,24 @@ def read(path: Path) -> list[dict]:
 
 
 def report(dataset: str, rows: list[dict]) -> bool:
-    """Print every split pair; True only if all of them were checked and share nothing."""
+    """Print shared groups and class coverage; True only if both were checked and are fine."""
     counts = Counter(r["split"] for r in rows)
     print(f"{dataset}: {dict(counts)}, group ids {EVIDENCE[dataset]}")
     if EVIDENCE[dataset] == "unknown":
-        print("  not checked: file names carry no source")
-        return False
-    clean = True
-    for a, b in combinations([s for s in SPLITS if counts[s]], 2):
+        print("  shared groups not checked: file names carry no source")
+    disjoint = EVIDENCE[dataset] != "unknown"
+    for a, b in combinations([s for s in SPLITS if counts[s]] if disjoint else [], 2):
         shared = shared_groups(dataset, rows, a, b)
-        clean &= not shared
+        disjoint &= not shared
         print(f"  {a}/{b}: {len(shared)} shared groups"
               + (f" ({sum(c[a] for c in shared.values())} {a} clips, {sum(c[b] for c in shared.values())} {b} clips)"
                  if shared else ""))
-    if missing := sorted({r["label"] for r in rows} - {r["label"] for r in rows if r["split"] == "val"}):
-        print(f"  no validation clips for: {', '.join(missing)}")
-    return clean
+    covered = bool(rows)
+    for split in ("fit", "val"):
+        if missing := missing_classes(rows, split):
+            covered = False
+            print(f"  {len(missing)} classes without {split} clips: {', '.join(missing)}")
+    return disjoint and covered
 
 
 def main() -> None:

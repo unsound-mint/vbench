@@ -203,15 +203,22 @@ same runs without a composite score (`results/mod20_decision.md`):
 - **Pareto set**: a configuration is left out only if a single other one is at
   least as good on accuracy and on every cost, and better on some cost by more
   than the spread.
-- Runs with different `energy_method` values are refused, and test results are
-  never read.
+- Each energy cost must come from one known measurement method in all compared
+  runs, or the report is refused. Training and inference are checked separately
+  (`phase_energy_method` and `infer_energy_method` in the CSV), because one run
+  can measure them differently. The published files have no such columns: they
+  were written when power samples were the only method.
+- A manifest whose validation split misses a class is refused, and test results
+  are never read.
 
 `scripts/check_splits.py` lists people and source videos shared between splits
 and says how reliable the grouping is: documented for UAV-Human, inferred for
 MOD20, unknown for ERA. `--write-disjoint` writes a regrouped manifest for future
 runs. It leaves the official test clips alone and drops fit clips that share a
 video with them. Every remaining MOD20 `nfl_catches` training clip has the same
-inferred video, so that class gets no validation clips there.
+inferred video, so that class gets no validation clips there
+and `--strict` rejects the manifest. Accuracy on 19 classes is not comparable with
+accuracy on 20.
 
 ## Ablation
 

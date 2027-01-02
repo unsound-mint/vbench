@@ -50,11 +50,60 @@ def test_rerun_spread_compares_training_cost_per_clip():
     assert spread["infer_j_per_clip"] == pytest.approx(0.2)
 
 
-def test_different_energy_methods_are_refused():
-    old, new = _row(), _row() | {"energy_method": "energy_counter"}
-    decision_report.require_one_energy_method([old, _row() | {"energy_method": "power_samples"}])
-    with pytest.raises(ValueError, match="different energy methods"):
-        decision_report.require_one_energy_method([old, new])
+def _through_csv(tmp_path, *methods):
+    """Run JSONs with the given `energy_method` records -> summarize.py's CSV -> decision_report rows."""
+    runs, results = tmp_path / "runs", tmp_path / "results"
+    runs.mkdir()
+    for i, method in enumerate(methods):
+        run = {"status": "ok", "hardware": {}, "trainable_m": 1, "validation": {"top1": 95.0, "macro_f1": 95.0},
+               "config": {"model": f"m{i}", "method": "lora", "precision": "bf16", "epochs": 3, "run_id": f"r{i}"},
+               "adaptation": {"train_time_min": 1, "peak_train_mem_mib": 1, "train_energy_kwh": 1},
+               "deployment": {"latency_ms": 1, "energy_j_per_clip": 1, "val_pass_energy_j": 1},
+               "netscore": {"NS_E": 1, "NS_M": 1, "NS_hash": 1}}
+        (runs / f"r{i}.json").write_text(json.dumps(run | ({"energy_method": method} if method else {})))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(summarize, "DATASETS", {"mod20": {"out_dir": runs}})
+        m.setattr(summarize, "OUT", results)
+        m.setattr(sys, "argv", ["summarize.py", "3", "mod20"])
+        summarize.main()
+    return decision_report.load(results / "mod20_runs.csv")
+
+
+SAMPLES, COUNTER = "power_samples", "energy_counter"
+
+
+@pytest.mark.parametrize("methods", [
+    ({"phases": SAMPLES, "inference": COUNTER}, {"phases": COUNTER, "inference": SAMPLES}),
+    ({"phases": SAMPLES, "inference": SAMPLES}, {"phases": SAMPLES, "inference": COUNTER}),
+    (None, {"phases": COUNTER, "inference": COUNTER}),
+    ({"phases": SAMPLES}, {"phases": SAMPLES}),
+], ids=["swapped", "inference differs", "old run against counter", "inference not recorded"])
+def test_energies_measured_differently_are_refused(tmp_path, methods):
+    with pytest.raises(ValueError, match="different or unknown energy methods"):
+        decision_report.require_one_energy_method(_through_csv(tmp_path, *methods))
+
+
+@pytest.mark.parametrize("methods", [
+    ({"phases": COUNTER, "inference": COUNTER},) * 2,
+    ({"phases": SAMPLES, "inference": COUNTER},) * 2,  # differs inside a run, but each cost has one method
+    (None, {"phases": SAMPLES, "inference": SAMPLES}),
+], ids=["counter", "same mix", "old run against samples"])
+def test_energies_measured_the_same_way_are_accepted(tmp_path, methods):
+    decision_report.require_one_energy_method(_through_csv(tmp_path, *methods))
+
+
+def test_published_files_count_as_power_samples_but_an_empty_value_does_not():
+    decision_report.require_one_energy_method([_row(), _row()])
+    with pytest.raises(ValueError, match="unknown"):
+        decision_report.require_one_energy_method([_row() | {"phase_energy_method": "", "infer_energy_method": SAMPLES}])
+
+
+def test_validation_without_a_class_is_refused(tmp_path, monkeypatch):
+    (tmp_path / "manifests").mkdir()
+    (tmp_path / "manifests" / "x.csv").write_text("label,split\na,fit\na,val\nb,fit\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="no validation clips for b"):
+        decision_report.split_sizes("x")
 
 
 def test_test_split_runs_never_enter_the_selection_rows(tmp_path):

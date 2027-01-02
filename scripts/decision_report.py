@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 
 from vbench.decision import COSTS, cheapest, config, floor_status, pareto, rerun_spread, wilson
+from vbench.splits import missing_classes
 
 OUT = Path("results")
 DATASETS = {"era": ("it2", "era_split"), "mod20": ("mod20", "mod20_split"), "uavhuman": ("uavhuman", "uavhuman_csv1_split")}
@@ -28,16 +29,29 @@ def load(path: Path) -> list[dict]:
     return rows
 
 
+ENERGY_SOURCE = {"infer_j_per_clip": "infer_energy_method", "train_kwh": "phase_energy_method"}
+KNOWN_METHODS = {"power_samples", "energy_counter"}
+
+
 def require_one_energy_method(rows: list[dict]) -> None:
-    """Energies from the NVML counter and from power samples must not be ranked together."""
-    methods = {r.get("energy_method") or "power_samples" for r in rows}
-    if len(methods) > 1:
-        raise ValueError(f"runs use different energy methods: {', '.join(sorted(methods))}")
+    """Each energy cost must come from one known method in all runs that are ranked.
+
+    Training and inference are checked separately, because one run can measure
+    them differently. Files without the columns were written when power samples
+    were the only method; an empty or unrecognised value is not assumed to be that.
+    """
+    for cost, column in ENERGY_SOURCE.items():
+        methods = {r.get(column, "power_samples") or "unknown" for r in rows}
+        if len(methods) > 1 or not methods <= KNOWN_METHODS:
+            raise ValueError(f"{cost}: runs use different or unknown energy methods: {', '.join(sorted(methods))}")
 
 
 def split_sizes(manifest: str) -> Counter:
     with Path(f"manifests/{manifest}.csv").open(newline="") as f:
-        return Counter(r["split"] for r in csv.DictReader(f))
+        rows = list(csv.DictReader(f))
+    if missing := missing_classes(rows, "val"):
+        raise ValueError(f"{manifest}: accuracy is not comparable, no validation clips for {', '.join(missing)}")
+    return Counter(r["split"] for r in rows)
 
 
 def table(head: list[str], body: list[list]) -> list[str]:
