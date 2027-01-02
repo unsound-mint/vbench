@@ -84,6 +84,8 @@ One run is one process: `python -m vbench.run --model hiera-b --method lora
 --precision bf16`. Per-run JSON (config, validation, optional test metrics, adaptation cost,
 deployment cost, NetScore variants, hardware, idle-power and GPU-sharing record)
 lands in `runs/it2/` (`runs/it2_mod20/`, `runs/it2_uavhuman/`).
+`uv run python scripts/decision_report.py mod20 95 98` compares the committed runs
+by accuracy floor and cost, without a GPU.
 `docs/methodology.md` defines the protocol, how it differs from the
 reference study, and the energy-measurement caveats; read it before comparing
 numbers.
@@ -114,6 +116,14 @@ within a few points), so NS# differences are driven mostly by memory and
 energy. Ties and near-ties are resolved by the first run with the highest NS#;
 Hiera-B LoRA FP16 beats LoRA BF16 and BitFit BF16 by 0.01 NS#, well inside
 measurement noise.
+
+The choice depends on the accuracy you need
+([`results/mod20_decision.md`](results/mod20_decision.md)). Among runs measured
+at 95 % or more, VideoMAE-B QLoRA BF16 used the least inference energy
+(1.35 J/clip). At 98 % only TimeSformer-B is left, at 3.69 to 3.93 J/clip for
+AdaLoRA, LoRA and BitFit in BF16, too close to separate. Both choices are
+exploratory: one seed, 326 validation clips, and VideoMAE-B is above 95 % by less
+than one clip.
 
 ### ERA
 

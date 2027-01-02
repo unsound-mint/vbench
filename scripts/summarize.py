@@ -58,8 +58,24 @@ def load(runs: Path, epochs: int | None) -> tuple[list[dict], list[dict], dict]:
             "idle_w": env.get("idle_power_w", "n/a"),
             "disturbed": "n/a" if not env else ("yes" if env["disturbed"] else "no"),
             "run_id": c["run_id"], "why": "; ".join(env.get("disturbed", [])),
+            **energy_sources(r),
         })
     return rows, confirm, hardware
+
+
+# CSV only. Training and validation energy share one meter and inference has its own,
+# so one run can use two methods and a combined label would hide which is which.
+ENERGY_COLS = ["phase_energy_method", "infer_energy_method"]
+
+
+def energy_sources(run: dict) -> dict:
+    """How each energy of a run JSON was measured.
+
+    Runs without the field were made when power samples were the only method.
+    """
+    methods = run.get("energy_method", {"phases": "power_samples", "inference": "power_samples"})
+    return {"phase_energy_method": methods.get("phases", "unknown"),
+            "infer_energy_method": methods.get("inference", "unknown")}
 
 
 def table(rows: list[dict]) -> str:
@@ -91,7 +107,7 @@ def main() -> None:
     prefix = PREFIX[dataset]
     OUT.mkdir(exist_ok=True)
     with (OUT / f"{prefix}_runs.csv").open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=COLS, extrasaction="ignore")
+        w = csv.DictWriter(f, fieldnames=COLS + ENERGY_COLS, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
     md = [f"# {dataset} fine-tuning measurements", "", "Hardware: " + json.dumps(hw), ""]
